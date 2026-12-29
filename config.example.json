@@ -1,0 +1,8 @@
+{
+  "repository": "C:/Projects/example",
+  "github": "owner/repository",
+  "branch": "main",
+  "mode": "dry_run",
+  "exclude": [],
+  "discord": false
+}

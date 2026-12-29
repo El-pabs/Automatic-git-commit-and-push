@@ -1,0 +1,10 @@
+/config.json
+/state/
+*.dpapi
+*.log
+*.jsonl
+.env
+.env.*
+__pycache__/
+*.py[cod]
+.venv/
