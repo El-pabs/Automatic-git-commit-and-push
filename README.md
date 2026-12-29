@@ -1,255 +1,109 @@
-### README.md
+# Automatic Git Commit and Push
 
-[![Version Française](https://img.shields.io/badge/Version%20Française-Click%20Here-blue)](#version-française-du-readmemd)
+[English](#english) · [Français](#français) · [V1](#v1)
 
-![](https://komarev.com/ghpvc/?username=El-pabs&style=flat-square)
+**Windows  |  Python 3.12  |  Git for Windows  |  2 h**
 
+V2 commits local changes to a single GitHub branch every two hours. If a push fails, the next cycle retries pending commits.
 
-#### English Version
+La V2 enregistre les modifications locales sur une branche GitHub toutes les deux heures. Si un envoi échoue, le cycle suivant reprend les commits en attente.
 
-# Auto Commit and Push
+> **Availability** · V2 runs locally. This repository currently ships the [V1 scripts and setup guide](#v1).
+>
+> **Disponibilité** · La V2 fonctionne en local. Ce dépôt fournit actuellement les [scripts et le guide de la V1](#v1).
 
-A GitHub project that automatically commits and pushes all changes that happen in your directory every 6 hours.
-Greatly inspired from [this repo](https://github.com/gitwatch/gitwatch) from [gitwatch](https://github.com/gitwatch)
+## English
 
-## Prerequisites
+### What changed in V2
 
-- [Cygwin](https://www.cygwin.com/) installed on your Windows machine.
-- [Git](https://git-scm.com/book/fr/v2/D%C3%A9marrage-rapide-Installation-de-Git) installed and configured with your GitHub repository  [how to set-up a git repo](https://www.atlassian.com/git/tutorials/setting-up-a-repository).
-- [MinGW](https://sourceforge.net/projects/mingw/) (Minimalist GNU for Windows) installed to compile C programs.
+| Feature | V1 | V2 |
+|---|---|---|
+| Schedule | A compiled C launcher runs a batch file and Bash script | Windows Task Scheduler starts Python every two hours and Python exits after one cycle |
+| Changes | A tracked change triggers `git add -A` | New files alone can trigger a commit. Edits, renames and deletions are included |
+| Remote history | Runs `git pull` before checking changes | Stops if the remote branch is ahead or has diverged. No automatic merge or force push |
+| Connection lost | A later push depends on another change | Can commit locally using the last known remote reference and retry even if nothing else changed |
+| Diagnostics | Console output | Rotating JSON logs and optional Discord alerts after two consecutive failures |
 
-## Setup
+**Example.** You add a file offline at 09:00. If the last known remote history is compatible, the next cycle can commit it locally. When the connection returns, the following cycle checks the remote, pushes the pending commit and verifies that the remote branch points to the same commit.
 
-### Step 1: Install Dependencies
+### How the Windows installation runs
 
-#### Install Cygwin
+The V2 installation uses Python’s standard library and Git for Windows. Task Scheduler launches a single cycle every two hours under the signed-in user account. A lock prevents overlapping runs.
 
-1. Download the Cygwin setup executable from the official website: https://www.cygwin.com/
-2. Run the setup and select the required packages during installation, including the "Base" packages that contain bash.
+1. **Simulate.** `--simulation` reads the last known `origin` reference and reports how many changes and commits are pending. It writes a local log. It does not refresh the remote reference, commit, push or notify Discord.
+2. **Check.** The active cycle verifies the repository root, the checked-out branch, both URLs for `origin` and the pending history. Local exclusion rules can skip selected directories and extensions even when Git already tracks them.
+3. **Commit and verify.** If the checks pass, the engine stages the eligible paths, checks the staged content and commits the changes. After pushing, it compares the remote commit ID with the local one.
+4. **Report.** `journal.jsonl` records each result. A configured Discord webhook receives a short error category and a failure count after two consecutive failed cycles. Repeated alerts for the same incident are limited to one successful notification per 24 hours. A successful cycle resets the counter.
 
-#### Install MinGW
+### What gets pushed
 
-1. Download the MinGW installer from the official website: https://sourceforge.net/projects/mingw/
-2. Run the installer and follow the on-screen instructions to install MinGW.
-3. During installation, select the `mingw32-base` and `mingw32-gcc-g++` packages.
-4. Add the MinGW `bin` directory (e.g., `C:\MinGW\bin`) to your system's `PATH` environment variable.
-   To do this, search for "Environment Variables" in the Start menu, click on Edit the system environment variables, then add the path to the Path variable
+An active run can publish **all pending commits**, including manual commits and deletions. Review the repository’s visibility, `.gitignore` and existing commits before enabling it. An already staged change, an in-progress Git operation or an unexpected branch or remote stops the cycle for review.
 
-### Step 2: Clone the Repository
+The engine checks sensitive filenames and common credential patterns in files and pending commits. It blocks files over 95 MiB and batches of more than 250 commits. These checks can miss secrets, especially inside archives. A failed cycle can leave staged changes or a local commit. Inspect `git status` and the log before retrying.
 
-Clone this repository to your local machine.
+### Verification
 
-```bash
-git clone https://github.com/El-pabs/Automatic-git-commit-and-push.git
-```
+The local V2 build passed 20 tests on Windows with Python 3.12.10 and Git 2.44.0. Thirteen Git tests used disposable repositories to cover changes, exclusions, staged work, rejected pushes and recovery. Seven service tests covered locking, dry runs, local webhook protection and alert timing with a simulated Discord client.
 
-### Step 3: Compile the C Program
-
-1. Create a new file named `startup_program.c` and copy the provided C code into it.
-2.  Make sur to change the `username` part here : `#define DEFAULT_BAT_PATH "C:\\cygwin64\\home\\username\\auto_commiter\\run_script.bat"`
-3. Open the Command Prompt and navigate to the directory containing `startup_program.c`.
-4. Compile the program using the following command:
-
-```
-gcc startup_program.c -o startup_program.exe
-```
-
-This will create an executable file named `startup_program.exe`.
-
-### Step 4: Configure the Script
-
-Edit the `auto_commit_push.sh` script to specify the directory you want to monitor and the Git branch you want to use.
-
-You can do that by changing : 
--` WATCHED_DIR = ""` 
--` BRANCH = ""`
-
-```bash
-#!/bin/bash
-
-# Directory to watch
-# yourusername is the current user username, you can find it by going to C:\Users
-WATCHED_DIR="/cygdrive/c/Users/yourusername/YourDirectory"
-
-# Git branch to push to
-BRANCH="main"
-
-# Function to perform git add, commit, and push
-commit_and_push() {
-    cd "$WATCHED_DIR" || exit
-    git add -A
-    git commit -m "Auto commit on change detected at $(date)"
-    git push origin "$BRANCH"
-}
-
-# Check and pull changes from the remote repository
-cd "$WATCHED_DIR" || exit
-git pull origin "$BRANCH"
-
-# Check if there are changes to push
-if ! git diff-index --quiet HEAD --; then
-    echo "Changes detected. Committing and pushing changes..."
-    commit_and_push
-else
-    echo "No changes detected."
-fi
-```
-
-### Step 5: Configure the Startup Script
-
-1. Create a new folder named `auto_commit_push` in your Cygwin home directory (e.g., `C:\cygwin64\home\yourusername`).
-2. Move the `auto_commit_push.sh`, `run_script.bat` and `startup_program.exe` files into the `auto_commit_push` folder.
-3. Modify the batch file named `run_script.bat` by making sure to replace `yourusername` with your actual Windows username :
-
-```batch
-@echo off
-setlocal
-set CYGWIN_BIN=C:\cygwin64\bin
-set STARTUP_PROGRAM=C:\cygwin64\home\yourusername\auto_commit_push\startup_program.exe
-%STARTUP_PROGRAM%
-set CYGWIN_SCRIPT_WIN=C:\cygwin64\home\yourusername\auto_commit_push\auto_commit_push.sh
-for /f "delims=" %%A in ('%CYGWIN_BIN%\cygpath.exe -u "%CYGWIN_SCRIPT_WIN%"') do set CYGWIN_SCRIPT_UNIX=%%A
-endlocal & %CYGWIN_BIN%\bash --login -c "%CYGWIN_SCRIPT_UNIX%"
-pause
-```
-
-
-### Step 6: Add the Program to Windows Startup
-
-1. Press `Windows + R` to open the Run dialog, type `shell:startup`, and press Enter. This will open the Startup folder.
-2. Right-click in the Startup folder, select `New > Shortcut`.
-3. In the "Create Shortcut" window, enter the full path to your `run_script.bat` file (e.g., `C:\cygwin64\home\yourusername\auto_commit_push\run_script.bat`).
-4. Click `Next`, give the shortcut a name, and click `Finish`.
-
-### Step 7: Verify the Setup
-
-Restart your computer to ensure that the `startup_program.exe` runs automatically at startup and executes the `run_script.bat` file, which in turn runs the `auto_commit_push.sh` script every 2 hours.
+[Read in French](#français) · [Install V1](#v1)
 
 ---
 
-### Version Française du README.md
+## Français
 
-# Auto Commit and Push
+### Ce qui change avec la V2
 
-Un projet GitHub qui effectue automatiquement des commits et des pushs de toutes les modifications qui se sont produits dans votre répertoire toutes les 6 heures.
-Grandement inspiré de [ce repo](https://github.com/gitwatch/gitwatch) de [gitwatch](https://github.com/gitwatch)
+| Fonction | V1 | V2 |
+|---|---|---|
+| Planification | Un programme en C lance un fichier batch et un script Bash | Le Planificateur de tâches Windows lance Python toutes les deux heures. Le processus s’arrête à la fin du cycle |
+| Modifications | Une modification d’un fichier suivi déclenche `git add -A` | Un nouveau fichier suffit à déclencher un commit. Les modifications, renommages et suppressions sont pris en compte |
+| Historique distant | Exécute `git pull` avant la détection des changements | S’arrête si la branche distante a de l’avance ou si les historiques divergent. Aucune fusion automatique ni aucun envoi forcé |
+| Coupure réseau | Une nouvelle modification doit déclencher le prochain envoi | Peut créer un commit local à partir de la dernière référence distante connue et réessayer même si rien n’a changé depuis |
+| Suivi | Affichage dans la console | Journaux JSON avec rotation et alertes Discord facultatives après deux échecs consécutifs |
 
-## Prérequis
+**Exemple.** Vous ajoutez un fichier hors ligne à 9 h. Si le dernier historique distant connu est compatible, le cycle suivant peut créer un commit local. Une fois la connexion rétablie, le prochain cycle vérifie la branche distante, envoie le commit en attente et confirme que les deux branches pointent vers le même commit.
 
-- [Cygwin](https://www.cygwin.com/) installé sur votre machine Windows.
-- [Git](https://git-scm.com/book/fr/v2/D%C3%A9marrage-rapide-Installation-de-Git) installé et configuré avec votre dépôt GitHub [Comment créer un repo git](https://www.atlassian.com/git/tutorials/setting-up-a-repository).
-- [MinGW](https://sourceforge.net/projects/mingw/) (Minimalist GNU for Windows) installé pour compiler les programmes C.
+### Fonctionnement de l’installation Windows
 
-## Configuration
+La V2 utilise la bibliothèque standard de Python et Git pour Windows. Le Planificateur de tâches lance un cycle toutes les deux heures sous le compte de l’utilisateur connecté. Un verrou empêche deux cycles de s’exécuter en même temps.
 
-### Étape 1 : Installer les Dépendances
+1. **Simuler.** `--simulation` utilise la dernière référence connue d’`origin` et indique le nombre de modifications et de commits en attente. Le programme écrit un journal local sans actualiser la référence distante, créer de commit, envoyer de données ni avertir Discord.
+2. **Vérifier.** Le cycle actif contrôle la racine du dépôt, la branche courante, les URL de lecture et d’envoi d’`origin` et les commits en attente. Des règles locales peuvent exclure des dossiers ou des extensions, même pour des fichiers déjà suivis par Git.
+3. **Enregistrer et contrôler l’envoi.** Après validation, le moteur indexe les chemins retenus, contrôle leur contenu et crée le commit. Après l’envoi, il compare l’identifiant du commit distant à celui du commit local.
+4. **Signaler les incidents.** Le fichier `journal.jsonl` consigne les résultats. Si Discord est configuré, le programme envoie la catégorie de l’erreur et le compteur après deux cycles consécutifs en échec. Pour un même incident, il limite les notifications reçues à une par période de 24 heures. Un cycle réussi remet le compteur à zéro.
 
-#### Installer Cygwin
+### Ce qui est envoyé
 
-1. Téléchargez l'exécutable d'installation de Cygwin depuis le site officiel : https://www.cygwin.com/
-2. Exécutez l'installation et sélectionnez les packages requis, y compris les packages "Base" qui contiennent bash.
+Un cycle actif peut publier **tous les commits en attente**, y compris les commits manuels et les suppressions. Vérifiez la visibilité du dépôt, le fichier `.gitignore` et les commits existants avant l’activation. Le moteur s’arrête si des changements sont déjà indexés, si une opération Git est en cours ou si la branche ou le dépôt distant ne correspondent pas à la configuration.
 
-#### Installer MinGW
+Le moteur contrôle les noms de fichiers sensibles et recherche certains formats d’identifiants dans les fichiers et les commits en attente. Il bloque les fichiers de plus de 95 Mio et les séries de plus de 250 commits. Ces contrôles peuvent manquer des secrets, notamment dans les archives. Un échec peut laisser des changements indexés ou un commit local. Consultez `git status` et le journal avant de relancer le programme.
 
-1. Téléchargez l'installateur MinGW depuis le site officiel : https://sourceforge.net/projects/mingw/
-2. Exécutez l'installateur et suivez les instructions à l'écran pour installer MinGW.
-3. Pendant l'installation, sélectionnez les packages `mingw32-base` et `mingw32-gcc-g++`.
-4. Ajoutez le répertoire `bin` de MinGW (par exemple, `C:\MinGW\bin`) à la variable d'environnement `PATH` de votre système.
-   Pour ce faire, recherchez "Variables d'environnement" dans le menu Démarrer, cliquez sur Modifier les variables d'environnement, puis ajoutez le chemin à la variable Path.
+### Vérification
 
-### Étape 2 : Cloner le Répertoire
+Les 20 tests de la V2 locale ont réussi sous Windows avec Python 3.12.10 et Git 2.44.0. Les 13 tests Git utilisent des dépôts temporaires pour vérifier la détection des modifications, les exclusions, la préservation des changements indexés et la reprise après un envoi refusé. Les 7 tests du service couvrent notamment le verrouillage, la simulation, la protection locale du webhook et la fréquence des alertes avec un client Discord simulé.
 
-Clonez ce répertoire sur votre machine locale.
+[Lire en anglais](#english) · [Installer la V1](#v1)
 
-```bash
-git clone https://github.com/El-pabs/Automatic-git-commit-and-push.git
-```
+---
 
-### Étape 3 : Compiler le Programme C
+## V1
 
-1. Créez un nouveau fichier nommé `startup_program.c` et copiez-y le code C fourni.
-2. Changez la valeur `username` du code qui se situe ici : `#define DEFAULT_BAT_PATH "C:\\cygwin64\\home\\username\\auto_commiter\\run_script.bat"`
-3. Ouvrez l'invite de commandes et naviguez jusqu'au répertoire contenant `startup_program.c`.
-4. Compilez le programme en utilisant la commande suivante :
+[auto_commit_push.sh](auto_commit_push.sh) · [run_script.bat](run_script.bat) · [startup_program.c](startup_program.c)
 
-```
-gcc startup_program.c -o startup_program.exe
-```
+### Original Windows setup
 
-Cela créera un fichier exécutable nommé `startup_program.exe`.
+The first version was inspired by [gitwatch](https://github.com/gitwatch/gitwatch). It uses Cygwin Bash, Git and a C launcher built with MinGW. The launcher waits 7,200 seconds between runs. Running the batch file directly starts one check and pauses for input.
 
-### Étape 4 : Configurer le Script
+1. Install Cygwin with Bash and Git. Configure your Git identity and GitHub access in that environment. Install MinGW if you need the repeating launcher.
+2. Set `WATCHED_DIR` to the repository’s Cygwin path and `BRANCH` to the branch in `auto_commit_push.sh`. Update `CYGWIN_BIN` and `CYGWIN_SCRIPT_WIN` in `run_script.bat`.
+3. Check out the intended branch and review `git status` first. The script runs `git pull` and can stage **all** changes with `git add -A`. Try it on a disposable repository.
+4. To repeat the check, compile with `gcc startup_program.c -o startup_program.exe`. Run the executable and enter the full path to the batch file when prompted. The batch file pauses after each run, so unattended use requires removing its final `pause` line.
 
-Modifiez le script `auto_commit_push.sh` pour spécifier le répertoire que vous souhaitez surveiller et la branche Git que vous souhaitez utiliser.
+### Installation Windows d’origine
 
-Vous pouvez le faire en changeant :
-- `WATCHED_DIR = ""`
-- `BRANCH = "" `
+La première version s’inspire de [gitwatch](https://github.com/gitwatch/gitwatch). Elle utilise Bash sous Cygwin, Git et un lanceur en C compilé avec MinGW. Le lanceur prévoit 7 200 secondes entre deux passages. Exécuté seul, le fichier batch lance une vérification puis attend une intervention.
 
-```bash
-#!/bin/bash
-
-# Répertoire à surveiller
-# yourusername est le nom d'utilisateur actuel, vous pouvez le trouver en allant dans C:\Users
-WATCHED_DIR="/cygdrive/c/Users/yourusername/YourDirectory"
-
-# Branche Git à laquelle pousser
-BRANCH="main"
-
-# Fonction pour effectuer git add, commit et push
-commit_and_push() {
-    cd "$WATCHED_DIR" || exit
-    git add -A
-    git commit -m "Auto commit on change detected at $(date)"
-    git push origin "$BRANCH"
-}
-
-# Vérifier et tirer les modifications du dépôt distant
-cd "$WATCHED_DIR" || exit
-git pull origin "$BRANCH"
-
-# Vérifier s'il y a des modifications à pousser
-if ! git diff-index --quiet HEAD --; then
-    echo "Modifications détectées. Committing et poussant les modifications..."
-    commit_and_push
-else
-    echo "Aucune modification détectée."
-fi
-```
-
-### Étape 5 : Configurer le Script de Démarrage
-
-1. Créez un nouveau dossier nommé `auto_commit_push` dans votre répertoire home Cygwin (par exemple, `C:\cygwin64\home\yourusername`).
-2. Déplacez les fichiers `auto_commit_push.sh`, `run_script.bat` et `startup_program.exe` dans le dossier `auto_commit_push`.
-3. Modifiez le fichier batch nommé `run_script.bat` dans le même dossier avec le contenu suivant :
-
-```batch
-@echo off
-setlocal
-set CYGWIN_BIN=C:\cygwin64\bin
-set STARTUP_PROGRAM=C:\cygwin64\home\yourusername\auto_commit_push\startup_program.exe
-%STARTUP_PROGRAM%
-set CYGWIN_SCRIPT_WIN=C:\cygwin64\home\yourusername\auto_commit_push\auto_commit_push.sh
-for /f "delims=" %%A in ('%CYGWIN_BIN%\cygpath.exe -u "%CYGWIN_SCRIPT_WIN%"') do set CYGWIN_SCRIPT_UNIX=%%A
-endlocal & %CYGWIN_BIN%\bash --login -c "%CYGWIN_SCRIPT_UNIX%"
-pause
-```
-
-Assurez-vous de remplacer `yourusername` par votre nom d'utilisateur Windows réel.
-
-### Étape 6 : Ajouter le Programme au Démarrage de Windows
-
-1. Appuyez sur `Windows + R` pour ouvrir la boîte de dialogue Exécuter, tapez `shell:startup`, et appuyez sur Entrée. Cela ouvrira le dossier de démarrage.
-2. Faites un clic droit dans le dossier de démarrage, sélectionnez `Nouveau > Raccourci`.
-3. Dans la fenêtre "Créer un raccourci", entrez le chemin complet vers votre fichier `run_script.bat` (par exemple, `C:\cygwin64\home\yourusername\auto_commit_push\run_script.bat`).
-4. Cliquez sur `Suivant`, donnez un nom au raccourci, et cliquez sur `Terminer`.
-
-### Étape 7 : Vérifier la Configuration
-
-Redémarrez votre ordinateur pour vous assurer que `startup_program.exe` se lance automatiquement au démarrage et exécute le fichier `run_script.bat`, qui à son tour exécute le script `auto_commit_push.sh` toutes les 2 heures.
-
-Exécutez le fichier batch manuellement pour vous assurer qu'il fonctionne correctement avant de compter sur le Planificateur de Tâches.
-
-```batch
-run_script.bat
-```
+1. Installez Cygwin avec Bash et Git. Configurez votre identité Git et votre accès à GitHub dans cet environnement. Installez MinGW pour compiler le lanceur périodique.
+2. Dans `auto_commit_push.sh`, indiquez le chemin Cygwin du dépôt dans `WATCHED_DIR` et la branche dans `BRANCH`. Adaptez `CYGWIN_BIN` et `CYGWIN_SCRIPT_WIN` dans `run_script.bat`.
+3. Placez-vous sur la branche voulue et vérifiez `git status`. Le script exécute `git pull` et peut indexer **toutes** les modifications avec `git add -A`. Faites un essai sur un dépôt jetable.
+4. Pour répéter la vérification, compilez le lanceur avec `gcc startup_program.c -o startup_program.exe`. Exécutez-le et indiquez le chemin complet du fichier batch à l’invite. Pour une exécution sans intervention, retirez la dernière ligne `pause` du fichier batch.
